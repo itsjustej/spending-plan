@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spending plan</title>
+<meta name="claude:search" content="A personal monthly spending planner. You split a six-month spending pool across categories with sliders, lock the month in, then log purchases and see how much is left in each category and whether you are on pace for the day of the month. Dark readout panel, steel-grey background and red pace markers, like a simple budget tracker or envelope budgeting app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#1f2327);--ink:light-dark(#0d0f11,#f2f4f5);--muted:light-dark(#5a636b,#9aa3ab);--line:light-dark(#b9c1c8,#353b41);--track:light-dark(#e6eaed,#2b3035);--alarm:#e8251a;--alarm-ink:light-dark(#c41d13,#ff6a60);--head:'Inter Tight',Inter,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--head);margin:0;line-height:1.1}h1{font-size:20px}h2{font-size:18px}h3{font-size:16px;font-weight:600}
+p{margin:0}button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}[hidden]{display:none!important}.sub{color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:#0d0f11;color:#f2f4f5}
+.top-in{max-width:960px;margin:0 auto;padding:12px 16px 0;display:grid;gap:8px}
+.months{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.months button{flex:none;min-height:40px;padding:0 12px;border-radius:6px;border:1px solid #3a4047;background:none;color:inherit;cursor:pointer;font-size:14px}
+.months button[aria-current=true]{background:#f2f4f5;color:#0d0f11;border-color:#f2f4f5;font-weight:600}
+.months button .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--alarm);margin-left:6px;vertical-align:middle}
+.tabs{display:flex;gap:2px}
+.tabs button{background:none;border:0;color:inherit;opacity:.7;padding:10px 12px;min-height:44px;cursor:pointer;border-bottom:3px solid transparent;font-weight:500}
+.tabs button[aria-current=page]{opacity:1;border-bottom-color:var(--alarm)}
+</style>
+<header class="top">
+  <div class="top-in">
+    <h1>Spending plan</h1>
+    <nav class="months" id="months" aria-label="Month"></nav>
+    <nav class="tabs" aria-label="View">
+      <button id="tab-plan" data-view="plan">Plan</button>
+      <button id="tab-track" data-view="track">Track</button>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;display:grid;gap:12px}
+.readout{background:#0d0f11;color:#f2f4f5;border-color:#0d0f11}
+.readout .sub{color:#a9b2ba}
+.big{font-family:var(--head);font-weight:700;font-size:clamp(38px,10vw,56px);line-height:1.05}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kv div{display:grid}.kv b{font-family:var(--head);font-size:18px}
+.note{font-size:14px;color:var(--muted)}
+.alarm{color:var(--alarm-ink)}.readout .alarm{color:#ff6a60}
+.tripbox{display:grid;gap:2px;padding-bottom:12px;border-bottom:1px solid #3a4047}
+.trip{font-family:var(--head);font-weight:700;font-size:30px;line-height:1.1}
+</style>
+<main>
+  <p class="panel note" id="saveNote" hidden></p>
+  <section class="panel readout" aria-live="polite">
+    <div class="tripbox">
+      <p class="sub">Trip fund (what's left to give, every month)</p>
+      <p class="trip num" id="tripBig"></p>
+      <p class="sub" id="tripLine"></p>
+    </div>
+    <p class="sub" id="roLabel">To spend this month</p>
+    <p class="big num" id="roBig"></p>
+    <p class="sub" id="roLine"></p>
+    <div class="kv" id="roKv"></div>
+  </section>
+
+  <style>
+  .row-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .slider{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}
+  .slider:first-of-type{border-top:0}
+  .slider input[type=range]{width:100%;height:32px;accent-color:var(--ink)}
+  .slider .amt{width:112px;text-align:right;flex:none}
+  input[type=text],input[type=date],input:not([type]),select{min-height:44px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);width:100%}
+  input[type=checkbox]{width:20px;height:20px}
+  .btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);font-weight:600;cursor:pointer}
+  .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .link{background:none;border:0;padding:8px 4px;min-height:40px;color:var(--ink);text-decoration:underline;cursor:pointer;font-size:14px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .left{font-family:var(--head);font-weight:700;font-size:28px}
+  details summary{cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center}
+  .cat-edit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0}
+  .field{display:grid;gap:4px}.field>span{font-size:14px;font-weight:500}
+  .grid2{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  </style>
+  <section class="panel" id="planView">
+    <div class="row-line">
+      <h2 id="planTitle">Plan</h2>
+      <span class="sub" id="lockState"></span>
+    </div>
+    <div class="row-line">
+      <div><p class="sub">Left to give (goes to trips)</p><p class="left num" id="unalloc"></p></div>
+      <div class="actions" id="lockActions"></div>
+    </div>
+    <p class="note" id="planNote"></p>
+    <div id="sliders"></div>
+    <details>
+      <summary>Edit categories</summary>
+      <p class="note">Turn off "pace" for money you're setting aside, like a trip, so it isn't judged by the day of the month.</p>
+      <div id="catEdit"></div>
+      <form class="actions" id="addCat" style="margin-top:8px">
+        <input id="newCat" aria-label="New category name" placeholder="New category name" style="flex:1">
+        <button class="btn" type="submit">Add category</button>
+      </form>
+    </details>
+    <details>
+      <summary>Pool settings</summary>
+      <div class="grid2" style="margin-top:8px">
+        <label class="field"><span>Spending pool</span><input id="poolAmt" inputmode="decimal"></label>
+        <label class="field"><span>First month</span><input id="poolStart" type="month"></label>
+        <label class="field"><span>Number of months</span><input id="poolMonths" inputmode="numeric"></label>
+      </div>
+      <p class="note">Each month gets the pool divided evenly by the number of months. Whatever you leave unassigned each month goes to the trip fund.</p>
+    </details>
+  </section>
+
+  <style>
+  .bar{position:relative;height:10px;background:var(--track);border-radius:3px}
+  .bar i{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:3px;max-width:100%}
+  .bar i.over{background:var(--alarm)}
+  .bar s{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--alarm);text-decoration:none}
+  .cat{display:grid;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
+  .cat:first-child{border-top:0;padding-top:0}
+  .status{font-size:14px;font-weight:600}.status.quiet{color:var(--muted);font-weight:500}
+  .entry{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);align-items:center}
+  .cols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+  @media(min-width:860px){.cols{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}}
+  </style>
+  <div class="cols" id="trackView" hidden>
+    <div style="display:grid;gap:16px">
+      <form class="panel" id="addForm" novalidate>
+        <h2>Log spending</h2>
+        <div class="grid2">
+          <label class="field"><span>Amount</span><input id="fAmt" inputmode="decimal" placeholder="0.00"></label>
+          <label class="field"><span>Category</span><select id="fCat"></select></label>
+          <label class="field"><span>Date</span><input id="fDate" type="date"></label>
+          <label class="field"><span>Note (optional)</span><input id="fNote" placeholder="e.g. Sheetz"></label>
+        </div>
+        <p class="status alarm" id="fErr" hidden></p>
+        <div class="actions"><button class="btn" type="submit">Log it</button></div>
+      </form>
+      <section class="panel">
+        <div class="row-line"><h2>Entries</h2><span class="sub" id="entryCount"></span></div>
+        <div id="entries"></div>
+      </section>
+    </div>
+    <section class="panel">
+      <div class="row-line"><h2 id="catsTitle">Categories</h2><span class="sub" id="dayLine"></span></div>
+      <p class="note">The red line is how far through the month you are.</p>
+      <div id="cats"></div>
+    </section>
+  </div>
+</main>
+
+<style>
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#0d0f11;color:#f2f4f5;padding:8px 8px 8px 16px;border-radius:6px;display:flex;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 32px)}
+.toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:6px;min-height:36px;padding:0 12px;cursor:pointer;font-weight:600}
+</style>
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo">Undo</button></div>
+
+<script>
+{
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
+const fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const money = (n) => fmt.format(r2(n || 0))
+const pad = (n) => String(n).padStart(2, '0')
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
+const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}` }
+const dim = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0).getDate() }
+const mLabel = (m, style = 'long') => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('en-US', { month: style, ...(style === 'long' ? { year: 'numeric' } : {}) }) }
+const dLabel = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+const parseMoney = (t) => { const c = String(t ?? '').replace(/[$,\s]/g, ''); return c === '' ? NaN : Number(c) }
+const newId = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4)
+
+// ---------- defaults (only used until you change something) ----------
+const DEFAULT_SETTINGS = {
+  pool: 5000, start: '2027-01', months: 6,
+  categories: [
+    { id: 'groceries', name: 'Groceries & household', pace: true, def: 275 },
+    { id: 'gas', name: 'Gas', pace: true, def: 120 },
+    { id: 'dining', name: 'Dining out', pace: true, def: 100 },
+    { id: 'onetime', name: 'One-time & random', pace: true, def: 75 },
+    { id: 'fun', name: 'Fun', pace: true, def: 30 },
+    { id: 'snacks', name: 'Snacks', pace: true, def: 23 },
+  ],
+}
+
+// ---------- state ----------
+let settings = structuredClone(DEFAULT_SETTINGS)
+let plan = null // one plan for every month: { alloc: {catId: amount}, locked }
+let entries = {} // id -> { date, amount, cat, note }
+let view = 'plan'
+let month = null
+let undo = null
+let store = null // { col(id) -> docRef } when db works
+let loaded = false
+let viewChosen = false // opens on Track once the plan is locked, until you pick a tab
+
+const monthsList = () => Array.from({ length: Math.max(1, settings.months | 0) }, (_, i) => addMonths(settings.start, i))
+function pickMonth() {
+  const list = monthsList(), cur = todayStr().slice(0, 7)
+  return list.includes(cur) ? cur : cur < list[0] ? list[0] : list[list.length - 1]
+}
+const entriesIn = (m) => Object.entries(entries).filter(([, e]) => e.date.slice(0, 7) === m).map(([id, e]) => ({ id, ...e }))
+const spentIn = (m) => r2(entriesIn(m).reduce((t, e) => t + Number(e.amount), 0))
+
+// Every month gets the same amount: the pool split evenly across the months.
+function monthInfo(m) {
+  const list = monthsList()
+  const cap = r2(settings.pool / Math.max(1, list.length))
+  const totalSpent = r2(list.reduce((t, x) => t + spentIn(x), 0))
+  return { idx: list.indexOf(m), cap, totalSpent }
+}
+
+// Trip fund: the money left to give each month, for every month of the plan.
+const TRIP_IDS = ['thailand', 'costarica'] // trips used to be categories; they now come from what's left to give
+function tripFund() {
+  const n = monthsList().length
+  const perMonth = r2(monthInfo(monthsList()[0]).cap - allocTotal(planFor()))
+  return { perMonth, total: r2(Math.max(0, perMonth) * n), n }
+}
+function renderTrip() {
+  const tf = tripFund()
+  $('tripBig').textContent = money(tf.total)
+  $('tripLine').textContent = tf.perMonth < 0
+    ? `Your plan is ${money(-tf.perMonth)} a month over, so nothing goes to trips. Lower a slider.`
+    : `${money(tf.perMonth)} a month left to give × ${tf.n} months. Lower a slider to add more.`
+  $('tripLine').className = `sub ${tf.perMonth < 0 ? 'alarm' : ''}`
+}
+function dropTripCategories() {
+  const before = settings.categories.length
+  settings.categories = settings.categories.filter((c) => !TRIP_IDS.includes(c.id))
+  return settings.categories.length !== before
+}
+
+// The one plan used for every month: the saved one, else the defaults.
+function planFor() {
+  if (plan) return plan
+  const alloc = {}
+  for (const c of settings.categories) alloc[c.id] = Number(c.def) || 0
+  return { alloc, locked: false, draft: true }
+}
+const allocTotal = (p) => r2(settings.categories.reduce((t, c) => t + (Number(p.alloc[c.id]) || 0), 0))
+
+function monthShare(m) {
+  const t = todayStr(), cur = t.slice(0, 7)
+  if (m < cur) return 1
+  if (m > cur) return 0
+  return Number(t.slice(8, 10)) / dim(m)
+}
+function pace(spent, limit, share) {
+  if (!(limit > 0)) return spent > 0 ? { s: 'over', text: `Over by ${money(spent)} (no money planned)`, tone: 'alarm' } : { s: 'none', text: 'Nothing planned', tone: 'quiet' }
+  const ss = spent / limit, d = ss - share, pts = `${Math.abs(Math.round(d * 100))} pts`
+  if (spent > limit + 0.004) return { s: 'overbudget', text: `Over budget by ${money(spent - limit)}`, tone: 'alarm' }
+  if (share === 0) return { s: 'none', text: 'Month hasn\'t started', tone: 'quiet' }
+  if (d > 0.05) return { s: 'over', text: `Over pace (${pts} ahead of the month)`, tone: 'alarm' }
+  if (d > 0.02) return { s: 'slight', text: `Slightly over pace (${pts})`, tone: 'alarm' }
+  if (d < -0.05) return { s: 'under', text: `Under pace (${pts} to spare)`, tone: 'quiet' }
+  return { s: 'on', text: 'On pace', tone: '' }
+}
+
+// ---------- saving ----------
+const LS = 'spending-plan:v1'
+function saveLocal() { try { localStorage.setItem(LS, JSON.stringify({ settings, plan, entries })) } catch {} }
+function loadLocal() {
+  try { const d = JSON.parse(localStorage.getItem(LS) || 'null'); if (d) { settings = d.settings || settings; dropTripCategories(); plan = d.plan || (d.plans ? Object.values(d.plans)[0] || null : null); entries = d.entries || {} } } catch {}
+}
+const queue = {}
+async function write(id, data) { // one write at a time per document
+  saveLocal()
+  if (!store) return
+  const prev = queue[id] || Promise.resolve()
+  queue[id] = prev.then(() => (data === null ? store.doc(id).delete() : store.doc(id).set(data))).catch((e) => {
+    showSaveNote(e?.code === 'quota_exceeded' ? 'Storage is full, so new entries won\'t save. Delete old entries to make room.' : 'A change didn\'t save to your account. Check your connection and try again.')
+  })
+  return queue[id]
+}
+function showSaveNote(t) { const n = $('saveNote'); n.textContent = t; n.hidden = !t }
+const saveSettings = () => write('settings', JSON.parse(JSON.stringify(settings)))
+const savePlan = () => write('plan', { alloc: { ...plan.alloc }, locked: !!plan.locked })
+const saveEntry = (id) => write(`e-${id}`, entries[id] ? { ...entries[id], type: 'entry' } : null)
+
+function toast(text, undoFn) {
+  undo = undoFn
+  $('toastText').textContent = text
+  $('toast').hidden = false
+  clearTimeout(toast.t)
+  toast.t = setTimeout(() => { $('toast').hidden = true; undo = null }, 6000)
+}
+
+// ---------- rendering ----------
+function renderTop() {
+  const list = monthsList(), cur = todayStr().slice(0, 7)
+  $('months').innerHTML = list.map((m) => `<button data-m="${m}" aria-current="${m === month}">${mLabel(m, 'short')}${m === cur ? '<span class="dot" aria-label="this month"></span>' : ''}</button>`).join('')
+  for (const v of ['plan', 'track']) $(`tab-${v}`).setAttribute('aria-current', view === v ? 'page' : 'false')
+  $('months').hidden = view !== 'track'
+  $('planView').hidden = view !== 'plan'
+  $('trackView').hidden = view !== 'track'
+}
+
+function renderReadout() {
+  const info = monthInfo(month), p = planFor(), spent = spentIn(month)
+  const kv = (a, b) => `<div><span class="sub">${a}</span><b class="num">${b}</b></div>`
+  if (view === 'plan') {
+    const n = monthsList().length
+    $('roLabel').textContent = 'To spend each month'
+    $('roBig').textContent = money(info.cap)
+    $('roLine').textContent = `${money(settings.pool)} ÷ ${n} months, ${mLabel(monthsList()[0], 'short')} to ${mLabel(monthsList()[n - 1])}. The same plan applies to every month.`
+  } else {
+    const left = r2(allocTotal(p) - spent)
+    $('roLabel').textContent = `Left to spend in ${mLabel(month)}`
+    $('roBig').textContent = money(left)
+    $('roBig').className = `big num ${left < 0 ? 'alarm' : ''}`
+    $('roLine').textContent = monthShare(month) > 0 && monthShare(month) < 1 ? `Day ${Number(todayStr().slice(8))} of ${dim(month)}. You've spent ${money(spent)} of ${money(allocTotal(p))}.` : `You've spent ${money(spent)} of ${money(allocTotal(p))}.`
+  }
+  if (view === 'plan') $('roBig').className = 'big num'
+  renderTrip()
+  $('roKv').innerHTML = kv('6-month pool', money(settings.pool)) + kv('Spent so far', money(info.totalSpent)) + kv('Pool left', money(r2(settings.pool - info.totalSpent)))
+}
+
+function renderPlan() {
+  const p = planFor(), info = monthInfo(month)
+  const left = r2(info.cap - allocTotal(p))
+  $('planTitle').textContent = 'Monthly plan (all months)'
+  $('lockState').textContent = p.locked ? 'Locked' : p.draft ? 'Not saved yet' : 'Draft'
+  $('unalloc').textContent = left < 0 ? `−${money(-left)}` : money(left)
+  $('unalloc').className = `left num ${left < 0 ? 'alarm' : ''}`
+  $('planNote').textContent = p.locked
+    ? 'Locked for every month. Unlock to move money between categories.'
+    : left < 0 ? `You've planned ${money(-left)} more than each month has. Lower a slider.` : 'Drag a slider or type an amount. Changes apply to every month, and whatever is left to give goes to your trip fund.'
+  $('planNote').className = `note ${left < 0 ? 'alarm' : ''}`
+  $('lockActions').innerHTML = p.locked
+    ? '<button class="btn ghost" id="unlockBtn">Unlock</button>'
+    : `<button class="btn" id="lockBtn" ${left < 0 ? 'disabled' : ''}>Lock in plan</button>`
+  $('sliders').innerHTML = settings.categories.map((c) => {
+    const v = Number(p.alloc[c.id]) || 0
+    const max = r2(v + Math.max(0, left))
+    return `<div class="slider" data-cat="${esc(c.id)}">
+      <div class="row-line"><label for="r-${esc(c.id)}"><h3>${esc(c.name)}</h3></label>
+        <input class="amt num" data-amt="${esc(c.id)}" inputmode="decimal" aria-label="${esc(c.name)} amount" value="${v}" ${p.locked ? 'disabled' : ''}></div>
+      <input type="range" id="r-${esc(c.id)}" data-range="${esc(c.id)}" min="0" max="${Math.max(info.cap, v, 5)}" step="5" value="${v}" ${p.locked ? 'disabled' : ''}>
+      <div class="row-line sub"><span>${c.pace ? '' : 'Set-aside (no pace)'}</span><span class="num" data-max="${esc(c.id)}">${p.locked ? '' : `max ${money(max)}`}</span></div>
+    </div>`
+  }).join('')
+  $('catEdit').innerHTML = settings.categories.map((c) => `<div class="cat-edit">
+      <input value="${esc(c.name)}" data-name="${esc(c.id)}" aria-label="Category name">
+      <label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-pace="${esc(c.id)}" ${c.pace ? 'checked' : ''}> pace</label>
+      <button class="link" data-del="${esc(c.id)}">Delete</button></div>`).join('')
+  if (document.activeElement?.id !== 'poolAmt') $('poolAmt').value = settings.pool
+  if (document.activeElement?.id !== 'poolStart') $('poolStart').value = settings.start
+  if (document.activeElement?.id !== 'poolMonths') $('poolMonths').value = settings.months
+}
+
+function renderTrack() {
+  const p = planFor(), share = monthShare(month)
+  const spentBy = {}
+  for (const e of entriesIn(month)) spentBy[e.cat] = (spentBy[e.cat] || 0) + Number(e.amount)
+  $('catsTitle').textContent = mLabel(month)
+  $('dayLine').textContent = share > 0 && share < 1 ? `Day ${Number(todayStr().slice(8))} of ${dim(month)} · ${Math.round(share * 100)}%` : share === 1 ? 'Month finished' : 'Starts on the 1st'
+  const unlocked = !p.locked ? `<p class="status alarm" style="padding-bottom:8px">Your plan isn't locked yet. <button class="link" id="goPlan">Lock it in</button></p>` : ''
+  $('cats').innerHTML = unlocked + settings.categories.map((c) => {
+    const limit = Number(p.alloc[c.id]) || 0, spent = r2(spentBy[c.id] || 0), left = r2(limit - spent)
+    const st = c.pace ? pace(spent, limit, share) : spent > limit + 0.004 ? { text: `Over by ${money(spent - limit)}`, tone: 'alarm', s: 'overbudget' } : { text: `${money(spent)} set aside of ${money(limit)}`, tone: 'quiet', s: 'none' }
+    return `<div class="cat">
+      <div class="row-line"><h3>${esc(c.name)}</h3><span class="num"><b>${money(spent)}</b> <span class="sub">of ${money(limit)}</span></span></div>
+      <div class="bar"><i class="${st.s === 'overbudget' ? 'over' : ''}" style="width:${limit > 0 ? Math.min(100, (spent / limit) * 100) : spent > 0 ? 100 : 0}%"></i>${c.pace ? `<s style="left:calc(${share * 100}% - 1px)"></s>` : ''}</div>
+      <div class="row-line"><span class="status ${st.tone}">${esc(st.text)}</span><span class="sub num">${left >= 0 ? `${money(left)} left` : ''}${c.pace && share > 0 && share < 1 && limit > 0 ? ` · ${money(limit * share)} by today` : ''}</span></div>
+    </div>`
+  }).join('')
+  const list = entriesIn(month).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  const name = (id) => settings.categories.find((c) => c.id === id)?.name || 'Deleted category'
+  $('entryCount').textContent = `${list.length} this month`
+  $('entries').innerHTML = list.length ? list.map((e) => `<div class="entry">
+      <div><b class="num">${money(e.amount)}</b> <span>${esc(name(e.cat))}</span><div class="sub">${dLabel(e.date)}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+      <button class="link" data-delentry="${esc(e.id)}">Delete</button></div>`).join('')
+    : '<p class="note">Nothing logged this month yet. Log your first purchase above.</p>'
+  const sel = $('fCat'), keep = sel.value
+  sel.innerHTML = settings.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')
+  if (settings.categories.some((c) => c.id === keep)) sel.value = keep
+}
+
+function render() {
+  if (!month || !monthsList().includes(month)) month = pickMonth()
+  renderTop(); renderReadout()
+  if (view === 'plan') renderPlan(); else renderTrack()
+}
+
+// ---------- plan editing ----------
+function ensurePlan() { if (!plan) { const p = planFor(); plan = { alloc: { ...p.alloc }, locked: false } } return plan }
+function setAlloc(catId, value, { save = true } = {}) {
+  const p = ensurePlan(), info = monthInfo(month)
+  const others = r2(allocTotal(p) - (Number(p.alloc[catId]) || 0))
+  const max = Math.max(0, r2(info.cap - others))
+  const v = Math.max(0, Math.min(r2(value), Math.max(max, 0)))
+  p.alloc[catId] = v
+  if (save) { savePlan(); render() }
+  return { v, max, capped: value > max }
+}
+
+document.addEventListener('input', (e) => {
+  const id = e.target.dataset.range
+  if (!id) return
+  // live update while dragging, without rebuilding the slider you're holding
+  const { v } = setAlloc(id, Number(e.target.value), { save: false })
+  e.target.value = v
+  const box = document.querySelector(`[data-amt="${CSS.escape(id)}"]`); if (box) box.value = v
+  const left = r2(monthInfo(month).cap - allocTotal(plan))
+  $('unalloc').textContent = money(left)
+  renderTrip()
+})
+document.addEventListener('change', (e) => {
+  const t = e.target
+  if (t.dataset.range) { setAlloc(t.dataset.range, Number(t.value)); return }
+  if (t.dataset.amt) {
+    const n = parseMoney(t.value)
+    if (!Number.isFinite(n) || n < 0) { render(); return }
+    const res = setAlloc(t.dataset.amt, n)
+    if (res.capped) $('planNote').textContent = `Capped at ${money(res.max)}: that's everything left this month.`
+    return
+  }
+  if (t.dataset.name) { const c = settings.categories.find((x) => x.id === t.dataset.name); if (c && t.value.trim()) { c.name = t.value.trim(); saveSettings(); render() } return }
+  if (t.dataset.pace) { const c = settings.categories.find((x) => x.id === t.dataset.pace); if (c) { c.pace = t.checked; saveSettings(); render() } return }
+  if (t.id === 'poolAmt') { const n = parseMoney(t.value); if (n >= 0) { settings.pool = r2(n); saveSettings() } render(); return }
+  if (t.id === 'poolStart') { if (/^\d{4}-\d{2}$/.test(t.value)) { settings.start = t.value; saveSettings(); month = null } render(); return }
+  if (t.id === 'poolMonths') { const n = Math.round(Number(t.value)); if (n >= 1 && n <= 24) { settings.months = n; saveSettings(); month = null } render(); return }
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.amt) e.target.blur() })
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button'); if (!t) return
+  if (t.dataset.m) { month = t.dataset.m; render(); return }
+  if (t.dataset.view) { view = t.dataset.view; viewChosen = true; render(); return }
+  if (t.id === 'lockBtn') { ensurePlan().locked = true; savePlan(); view = 'track'; render(); toast('Plan locked in for every month', () => { plan.locked = false; savePlan(); view = 'plan'; render() }); return }
+  if (t.id === 'unlockBtn') { ensurePlan().locked = false; savePlan(); render(); return }
+  if (t.id === 'goPlan') { view = 'plan'; render(); return }
+  if (t.id === 'toastUndo') { undo?.(); undo = null; $('toast').hidden = true; return }
+  if (t.dataset.del) {
+    const id = t.dataset.del, c = settings.categories.find((x) => x.id === id)
+    if (!c) return
+    if (t.dataset.ask !== '1') { t.dataset.ask = '1'; t.textContent = 'Yes, delete'; setTimeout(() => { t.dataset.ask = ''; t.textContent = 'Delete' }, 4000); return }
+    const before = structuredClone(settings)
+    settings.categories = settings.categories.filter((x) => x.id !== id)
+    saveSettings(); render()
+    toast(`Deleted ${c.name}. Its logged spending is kept.`, () => { settings = before; saveSettings(); render() })
+    return
+  }
+  if (t.dataset.delentry) {
+    const id = t.dataset.delentry, old = entries[id]
+    delete entries[id]; saveEntry(id); render()
+    toast('Entry deleted', () => { entries[id] = old; saveEntry(id); render() })
+  }
+})
+
+$('addCat').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const name = $('newCat').value.trim(); if (!name) return
+  settings.categories.push({ id: newId(), name, pace: true, def: 0 })
+  $('newCat').value = ''; saveSettings(); render()
+})
+
+$('addForm').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const amt = parseMoney($('fAmt').value), date = $('fDate').value, cat = $('fCat').value
+  const err = !(amt > 0) ? 'Enter an amount above $0, like 12.50.' : !date ? 'Pick a date.' : !cat ? 'Add a category first.' : ''
+  $('fErr').textContent = err; $('fErr').hidden = !err
+  if (err) return
+  const id = newId()
+  entries[id] = { date, amount: r2(amt), cat, note: $('fNote').value.trim() }
+  saveEntry(id)
+  $('fAmt').value = ''; $('fNote').value = ''
+  if (date.slice(0, 7) !== month && monthsList().includes(date.slice(0, 7))) month = date.slice(0, 7)
+  render()
+  toast(`Logged ${money(amt)}`, () => { delete entries[id]; saveEntry(id); render() })
+  $('fAmt').focus()
+})
+$('fAmt').addEventListener('input', () => { $('fErr').hidden = true })
+
+// ---------- start ----------
+$('fDate').value = todayStr()
+loadLocal()
+const h = window.claude?.hot
+const boot = (d) => {
+  if (d?.view) { view = d.view; viewChosen = true } else if (planFor().locked) view = 'track'
+  if (d?.month) month = d.month
+  if (d?.fAmt) $('fAmt').value = d.fAmt
+  if (d?.fNote) $('fNote').value = d.fNote
+  render()
+}
+h?.snapshot?.(() => ({ view, month, fAmt: $('fAmt').value, fNote: $('fNote').value }))
+h?.ready ? h.ready(boot) : boot(h?.data ?? {})
+
+// Connect to your account's private storage (falls back to this browser only).
+;(async () => {
+  if (!window.claude?.use) return // hosted on its own (e.g. Vercel): saves on this device only
+  const note = setTimeout(() => !loaded && showSaveNote('Still connecting to your saved data. Changes are kept in this browser for now.'), 10000)
+  try {
+    const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')])
+    const uid = db && user ? await user.id() : null
+    if (!db || !uid) { clearTimeout(note); showSaveNote(window.claude ? 'Saving in this browser only. Open this page from Claude while signed in to save it to your account.' : ''); return }
+    const col = db.collection('data/users/' + uid)
+    store = col
+    col.onSnapshot((snap) => {
+      if (snap.metadata.fromCache && !loaded) return
+      loaded = true; clearTimeout(note); showSaveNote('')
+      const legacy = {}, nextEntries = {}
+      let nextSettings = null, nextPlan = null
+      for (const d of snap.docs) {
+        const v = d.data()
+        if (d.id === 'settings') nextSettings = v
+        else if (d.id === 'plan') nextPlan = { alloc: { ...(v.alloc || {}) }, locked: !!v.locked }
+        else if (d.id.startsWith('m-')) legacy[d.id.slice(2)] = { alloc: { ...(v.alloc || {}) }, locked: !!v.locked }
+        else if (d.id.startsWith('e-')) nextEntries[d.id.slice(2)] = { date: v.date, amount: Number(v.amount), cat: v.cat, note: v.note || '' }
+      }
+      // First visit with nothing saved: keep what's in this browser and copy it up.
+      if (!snap.docs.length && (plan || Object.keys(entries).length)) {
+        saveSettings(); if (plan) savePlan(); for (const id in entries) saveEntry(id)
+        return
+      }
+      if (nextSettings) { settings = structuredClone({ ...DEFAULT_SETTINGS, ...nextSettings }); if (dropTripCategories()) saveSettings() }
+      // Older saves had one plan per month: use the earliest as the shared plan.
+      plan = nextPlan || (Object.keys(legacy).length ? legacy[Object.keys(legacy).sort()[0]] : null)
+      entries = nextEntries
+      if (!viewChosen && plan?.locked) view = 'track'
+      saveLocal()
+      const focused = document.activeElement
+      if (!(focused?.dataset?.range || focused?.dataset?.amt || focused?.dataset?.name)) render()
+    }, () => { clearTimeout(note); store = null; showSaveNote('Lost the connection to your saved data. Changes are kept in this browser for now.') })
+  } catch { clearTimeout(note); showSaveNote('Saving in this browser only.') }
+})()
+}
+</script>
+</body>
+</html>
