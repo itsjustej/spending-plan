@@ -62,7 +62,7 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
   <p class="note" id="cloudNote" hidden style="margin:-8px 2px 0"></p>
   <section class="panel readout" aria-live="polite">
     <div class="tripbox" style="border-bottom:0;padding-bottom:0">
-      <p class="sub">Trip fund (what's left to give, every month)</p>
+      <p class="sub" id="tripLabel">Trip fund (what's left to give, every month)</p>
       <p class="trip num" id="tripBig"></p>
       <p class="sub" id="tripLine"></p>
     </div>
@@ -141,6 +141,10 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
   </style>
   <div class="cols" id="trackView" hidden>
     <div style="display:grid;gap:16px">
+      <section class="panel" aria-label="Trip savings by month" id="tsPanel">
+        <div class="row-line"><h2>Trip savings by month</h2><span class="sub">months that ended</span></div>
+        <div id="tsRows"></div>
+      </section>
       <form class="panel" id="addForm" novalidate>
         <h2>Log spending</h2>
         <div class="grid2">
@@ -236,6 +240,19 @@ function tripFund() {
   return { perMonth, total: r2(Math.max(0, perMonth) * n), n }
 }
 function renderTrip() {
+  if (view === 'track') {
+    const t = tripSaved(), first = monthsList()[0], curName = mLabel(t.cur, 'long').split(' ')[0]
+    $('tripLabel').textContent = 'Saved for trips (left over after each month ends)'
+    $('tripBig').textContent = money(t.total)
+    $('tripBig').className = `trip num ${t.total < 0 ? 'alarm' : ''}`
+    $('tripLine').textContent = t.pending == null
+      ? (t.cur < first ? `Starts adding up when ${mLabel(first, 'long').split(' ')[0]} ends.` : 'Final total for the plan.')
+      : t.pending >= 0 ? `+${money(t.pending)} more when ${curName} ends, if you spend nothing else.` : `${curName} is ${money(-t.pending)} over, which will come out of your trip savings.`
+    $('tripLine').className = `sub ${t.pending != null && t.pending < 0 ? 'alarm' : ''}`
+    return
+  }
+  $('tripLabel').textContent = "Trip fund (what's left to give, every month)"
+  $('tripBig').className = 'trip num'
   const tf = tripFund()
   $('tripBig').textContent = money(tf.total)
   $('tripLine').textContent = tf.perMonth < 0
@@ -354,7 +371,22 @@ function renderPlan() {
   if (document.activeElement?.id !== 'poolMonths') $('poolMonths').value = settings.months
 }
 
+// Real trip savings: each finished month adds what's left of its share (overspending subtracts).
+function tripSaved() {
+  const list = monthsList(), cur = todayStr().slice(0, 7), cap = monthInfo(cur).cap
+  const rows = list.filter((m) => m < cur).map((m) => ({ m, amt: r2(cap - spentIn(m)) }))
+  const total = r2(rows.reduce((t, r) => t + r.amt, 0))
+  const pending = list.includes(cur) ? r2(cap - spentIn(cur)) : null
+  return { rows, total, pending, cur, cap }
+}
+function renderTripSaved() {
+  const t = tripSaved()
+  $('tsPanel').hidden = !t.rows.length
+  $('tsRows').innerHTML = t.rows.map((r) => `<div class="entry"><span>${esc(mLabel(r.m, 'long'))}</span><b class="num ${r.amt < 0 ? 'alarm' : ''}">${r.amt >= 0 ? '+' : '−'}${money(Math.abs(r.amt))}</b></div>`).join('')
+}
+
 function renderTrack() {
+  renderTripSaved()
   const p = planFor(), share = monthShare(month)
   const spentBy = {}
   for (const e of entriesIn(month)) spentBy[e.cat] = (spentBy[e.cat] || 0) + Number(e.amount)
