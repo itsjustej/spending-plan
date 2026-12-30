@@ -62,7 +62,7 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
   <p class="note" id="cloudNote" hidden style="margin:-8px 2px 0"></p>
   <section class="panel readout" aria-live="polite">
     <div class="tripbox" style="border-bottom:0;padding-bottom:0">
-      <p class="sub" id="tripLabel">Trip fund (what's left to give, every month)</p>
+      <p class="sub" id="tripLabel">Projected trip fund</p>
       <p class="trip num" id="tripBig"></p>
       <p class="sub" id="tripLine"></p>
     </div>
@@ -234,10 +234,13 @@ function monthInfo(m) {
 
 // Trip fund: the money left to give each month, for every month of the plan.
 const TRIP_IDS = ['thailand', 'costarica'] // trips used to be categories; they now come from what's left to give
+// Plan's projection: what finished months actually saved, plus what's left to give for every month still to come.
 function tripFund() {
-  const n = monthsList().length
-  const perMonth = r2(monthInfo(monthsList()[0]).cap - allocTotal(planFor()))
-  return { perMonth, total: r2(Math.max(0, perMonth) * n), n }
+  const list = monthsList(), cur = todayStr().slice(0, 7)
+  const perMonth = r2(monthInfo(list[0]).cap - allocTotal(planFor()))
+  const ahead = list.filter((m) => m >= cur).length // this month and the ones after it
+  const saved = tripSaved().total
+  return { perMonth, ahead, saved, done: list.length - ahead, total: r2(saved + Math.max(0, perMonth) * ahead), n: list.length }
 }
 function renderTrip() {
   if (view === 'track') {
@@ -251,13 +254,15 @@ function renderTrip() {
     $('tripLine').className = `sub ${t.pending != null && t.pending < 0 ? 'alarm' : ''}`
     return
   }
-  $('tripLabel').textContent = "Trip fund (what's left to give, every month)"
+  $('tripLabel').textContent = 'Projected trip fund'
   $('tripBig').className = 'trip num'
   const tf = tripFund()
   $('tripBig').textContent = money(tf.total)
   $('tripLine').textContent = tf.perMonth < 0
-    ? `Your plan is ${money(-tf.perMonth)} a month over, so nothing goes to trips. Lower a slider.`
-    : `${money(tf.perMonth)} a month left to give × ${tf.n} months. Lower a slider to add more.`
+    ? `Your plan is ${money(-tf.perMonth)} a month over, so only the ${money(tf.saved)} already saved counts. Lower a slider.`
+    : tf.done === 0
+      ? `${money(tf.perMonth)} a month left to give × ${tf.ahead} months. Lower a slider to add more.`
+      : `${money(tf.saved)} already saved in ${tf.done} finished month${tf.done === 1 ? '' : 's'}` + (tf.ahead ? ` + ${money(tf.perMonth)} a month × ${tf.ahead} month${tf.ahead === 1 ? '' : 's'} to go.` : '. The plan has ended.')
   $('tripLine').className = `sub ${tf.perMonth < 0 ? 'alarm' : ''}`
 }
 function dropTripCategories() {
