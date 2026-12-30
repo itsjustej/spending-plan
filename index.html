@@ -514,8 +514,9 @@ const cloud = {
       const { status, j } = await this.call('GET')
       if (status !== 200) { this.note(this.explain(status), true); return }
       // Right after you enter the passcode, the cloud copy wins, so a wiped phone can't overwrite it.
-      if (j?.data && (this.preferCloud || Number(j.updatedAt) > localUpdatedAt)) this.adopt(j)
+      const cloudWins = j?.data && (this.preferCloud || Number(j.updatedAt) > localUpdatedAt)
       this.preferCloud = false
+      if (cloudWins) this.adopt(j)
       else if (localUpdatedAt > (Number(j?.updatedAt) || 0)) await this.push(true)
       this.note(`Saved to the cloud · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`)
     } catch { this.note(this.explain(0), true) } finally { this.busy = false }
