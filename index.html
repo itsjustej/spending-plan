@@ -59,16 +59,13 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
 </style>
 <main>
   <p class="panel note" id="saveNote" hidden></p>
+  <p class="note" id="cloudNote" hidden style="margin:-8px 2px 0"></p>
   <section class="panel readout" aria-live="polite">
-    <div class="tripbox">
+    <div class="tripbox" style="border-bottom:0;padding-bottom:0">
       <p class="sub">Trip fund (what's left to give, every month)</p>
       <p class="trip num" id="tripBig"></p>
       <p class="sub" id="tripLine"></p>
     </div>
-    <p class="sub" id="roLabel">To spend this month</p>
-    <p class="big num" id="roBig"></p>
-    <p class="sub" id="roLine"></p>
-    <div class="kv" id="roKv"></div>
   </section>
 
   <style>
@@ -108,6 +105,15 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
       <form class="actions" id="addCat" style="margin-top:8px">
         <input id="newCat" aria-label="New category name" placeholder="New category name" style="flex:1">
         <button class="btn" type="submit">Add category</button>
+      </form>
+    </details>
+    <details id="cloudBox" hidden>
+      <summary>Cloud save</summary>
+      <p class="note">Keeps a copy online so clearing Safari can't erase it, and lets your phone and computer share it. Enter the passcode you set in Vercel (see the README).</p>
+      <form class="actions" id="cloudForm" style="margin-top:8px">
+        <input id="cloudPass" type="password" autocomplete="off" aria-label="Cloud save passcode" placeholder="Passcode" style="flex:1">
+        <button class="btn" type="submit">Turn on</button>
+        <button class="btn ghost" type="button" id="cloudOff">Turn off</button>
       </form>
     </details>
     <details>
@@ -271,9 +277,14 @@ function pace(spent, limit, share) {
 
 // ---------- saving ----------
 const LS = 'spending-plan:v1'
-function saveLocal() { try { localStorage.setItem(LS, JSON.stringify({ settings, plan, entries })) } catch {} }
+let localUpdatedAt = 0
+function saveLocal(keepTime) {
+  if (!keepTime) localUpdatedAt = Date.now()
+  try { localStorage.setItem(LS, JSON.stringify({ settings, plan, entries, updatedAt: localUpdatedAt })) } catch {}
+  if (!keepTime) cloud.schedule()
+}
 function loadLocal() {
-  try { const d = JSON.parse(localStorage.getItem(LS) || 'null'); if (d) { settings = d.settings || settings; dropTripCategories(); plan = d.plan || (d.plans ? Object.values(d.plans)[0] || null : null); entries = d.entries || {} } } catch {}
+  try { const d = JSON.parse(localStorage.getItem(LS) || 'null'); if (d) { localUpdatedAt = Number(d.updatedAt) || 0; settings = d.settings || settings; dropTripCategories(); plan = d.plan || (d.plans ? Object.values(d.plans)[0] || null : null); entries = d.entries || {} } } catch {}
 }
 const queue = {}
 async function write(id, data) { // one write at a time per document
@@ -308,25 +319,7 @@ function renderTop() {
   $('trackView').hidden = view !== 'track'
 }
 
-function renderReadout() {
-  const info = monthInfo(month), p = planFor(), spent = spentIn(month)
-  const kv = (a, b) => `<div><span class="sub">${a}</span><b class="num">${b}</b></div>`
-  if (view === 'plan') {
-    const n = monthsList().length
-    $('roLabel').textContent = 'To spend each month'
-    $('roBig').textContent = money(info.cap)
-    $('roLine').textContent = `${money(settings.pool)} ÷ ${n} months, ${mLabel(monthsList()[0], 'short')} to ${mLabel(monthsList()[n - 1])}. The same plan applies to every month.`
-  } else {
-    const left = r2(allocTotal(p) - spent)
-    $('roLabel').textContent = `Left to spend in ${mLabel(month)}`
-    $('roBig').textContent = money(left)
-    $('roBig').className = `big num ${left < 0 ? 'alarm' : ''}`
-    $('roLine').textContent = monthShare(month) > 0 && monthShare(month) < 1 ? `Day ${Number(todayStr().slice(8))} of ${dim(month)}. You've spent ${money(spent)} of ${money(allocTotal(p))}.` : `You've spent ${money(spent)} of ${money(allocTotal(p))}.`
-  }
-  if (view === 'plan') $('roBig').className = 'big num'
-  renderTrip()
-  $('roKv').innerHTML = kv('6-month pool', money(settings.pool)) + kv('Spent so far', money(info.totalSpent)) + kv('Pool left', money(r2(settings.pool - info.totalSpent)))
-}
+function renderReadout() { renderTrip() }
 
 function renderPlan() {
   const p = planFor(), info = monthInfo(month)
@@ -485,6 +478,82 @@ $('addForm').addEventListener('submit', (e) => {
 })
 $('fAmt').addEventListener('input', () => { $('fErr').hidden = true })
 
+// ---------- cloud save (only when hosted on its own, e.g. Vercel with /api/data) ----------
+const PASS = 'spending-plan:pass'
+const cloud = {
+  on: false, timer: null, busy: false, preferCloud: false,
+  pass() { try { return localStorage.getItem(PASS) || '' } catch { return '' } },
+  note(text, alarm) { const n = $('cloudNote'); n.textContent = text; n.hidden = !text; n.className = `note ${alarm ? 'alarm' : ''}` },
+  body() { return { data: { settings, plan, entries }, updatedAt: localUpdatedAt } },
+  adopt(remote) {
+    const d = remote.data || {}
+    if (d.settings) settings = d.settings
+    plan = d.plan || null
+    entries = d.entries || {}
+    dropTripCategories()
+    localUpdatedAt = Number(remote.updatedAt) || Date.now()
+    saveLocal(true)
+    if (!viewChosen && plan?.locked) view = 'track'
+    render()
+  },
+  async call(method, body) {
+    const r = await fetch('/api/data', { method, headers: { 'x-passcode': this.pass(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    let j = null; try { j = await r.json() } catch {}
+    return { status: r.status, j }
+  },
+  explain(status) {
+    if (status === 401) return 'Cloud save: wrong passcode. Check it under Plan → Cloud save.'
+    if (status === 404) return 'Cloud save isn\'t set up on this site yet (see the README). Saving on this device only.'
+    if (status === 500) return 'Cloud save: connect Upstash Redis and set SYNC_PASSCODE in Vercel, then redeploy.'
+    return 'Cloud save couldn\'t be reached. Saved on this device; it will retry.'
+  },
+  async pull() {
+    if (!this.on || this.busy) return
+    this.busy = true
+    try {
+      const { status, j } = await this.call('GET')
+      if (status !== 200) { this.note(this.explain(status), true); return }
+      // Right after you enter the passcode, the cloud copy wins, so a wiped phone can't overwrite it.
+      if (j?.data && (this.preferCloud || Number(j.updatedAt) > localUpdatedAt)) this.adopt(j)
+      this.preferCloud = false
+      else if (localUpdatedAt > (Number(j?.updatedAt) || 0)) await this.push(true)
+      this.note(`Saved to the cloud · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`)
+    } catch { this.note(this.explain(0), true) } finally { this.busy = false }
+  },
+  async push(inner) {
+    if (!this.on || (this.busy && !inner)) return
+    try {
+      const { status, j } = await this.call('PUT', this.body())
+      if (status === 409 && j?.data) { this.adopt(j); this.note('Loaded newer changes from your other device.'); return }
+      if (status !== 200) { this.note(this.explain(status), true); return }
+      this.note(`Saved to the cloud · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`)
+    } catch { this.note(this.explain(0), true) }
+  },
+  schedule() { if (!this.on) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800) },
+  start() {
+    $('cloudBox').hidden = false
+    try { navigator.storage?.persist?.() } catch {}
+    this.on = !!this.pass()
+    if (!this.on) { this.note('Saved on this device only. Turn on Cloud save under Plan so nothing gets lost.'); return }
+    this.pull()
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.pull())
+    setInterval(() => { if (document.visibilityState === 'visible') this.pull() }, 60000)
+  },
+}
+$('cloudForm').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const p = $('cloudPass').value.trim(); if (!p) return
+  try { localStorage.setItem(PASS, p) } catch {}
+  $('cloudPass').value = ''
+  const first = !cloud.on
+  cloud.on = true
+  cloud.preferCloud = true
+  cloud.note('Connecting…')
+  cloud.pull()
+  if (first) document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && cloud.pull())
+})
+$('cloudOff').addEventListener('click', () => { try { localStorage.removeItem(PASS) } catch {} cloud.on = false; cloud.note('Cloud save is off. Saving on this device only.') })
+
 // ---------- start ----------
 $('fDate').value = todayStr()
 loadLocal()
@@ -501,7 +570,7 @@ h?.ready ? h.ready(boot) : boot(h?.data ?? {})
 
 // Connect to your account's private storage (falls back to this browser only).
 ;(async () => {
-  if (!window.claude?.use) return // hosted on its own (e.g. Vercel): saves on this device only
+  if (!window.claude?.use) { cloud.start(); return } // hosted on its own (e.g. Vercel): device + optional cloud save
   const note = setTimeout(() => !loaded && showSaveNote('Still connecting to your saved data. Changes are kept in this browser for now.'), 10000)
   try {
     const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')])
@@ -531,7 +600,7 @@ h?.ready ? h.ready(boot) : boot(h?.data ?? {})
       plan = nextPlan || (Object.keys(legacy).length ? legacy[Object.keys(legacy).sort()[0]] : null)
       entries = nextEntries
       if (!viewChosen && plan?.locked) view = 'track'
-      saveLocal()
+      saveLocal(true)
       const focused = document.activeElement
       if (!(focused?.dataset?.range || focused?.dataset?.amt || focused?.dataset?.name)) render()
     }, () => { clearTimeout(note); store = null; showSaveNote('Lost the connection to your saved data. Changes are kept in this browser for now.') })
