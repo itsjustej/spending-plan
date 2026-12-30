@@ -109,7 +109,7 @@ main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px}
     </details>
     <details id="cloudBox" hidden>
       <summary>Cloud save</summary>
-      <p class="note">Keeps a copy online so clearing Safari can't erase it, and lets your phone and computer share it. Enter the passcode you set in Vercel (see the README).</p>
+      <p class="note">This site has a passcode set in Vercel (SYNC_PASSCODE). Enter it once on this device.</p>
       <form class="actions" id="cloudForm" style="margin-top:8px">
         <input id="cloudPass" type="password" autocomplete="off" aria-label="Cloud save passcode" placeholder="Passcode" style="flex:1">
         <button class="btn" type="submit">Turn on</button>
@@ -516,7 +516,8 @@ $('addForm').addEventListener('submit', (e) => {
 $('fAmt').addEventListener('input', () => { $('fErr').hidden = true })
 
 // ---------- cloud save (only when hosted on its own, e.g. Vercel with /api/data) ----------
-const PASS = 'spending-plan:pass'
+const PASS = 'spending-plan:pass' // only used if the site sets SYNC_PASSCODE
+const SYNCED = 'spending-plan:synced'
 const cloud = {
   on: false, timer: null, busy: false, preferCloud: false,
   pass() { try { return localStorage.getItem(PASS) || '' } catch { return '' } },
@@ -539,9 +540,9 @@ const cloud = {
     return { status: r.status, j }
   },
   explain(status) {
-    if (status === 401) return 'Cloud save: wrong passcode. Check it under Plan → Cloud save.'
+    if (status === 401) return 'Cloud save needs the passcode set in Vercel. Enter it under Plan → Cloud save.'
     if (status === 404) return 'Cloud save isn\'t set up on this site yet (see the README). Saving on this device only.'
-    if (status === 500) return 'Cloud save: connect Upstash Redis and set SYNC_PASSCODE in Vercel, then redeploy.'
+    if (status === 500) return 'Cloud save isn\'t connected yet: add Upstash Redis to the project in Vercel, then redeploy. Saving on this device for now.'
     return 'Cloud save couldn\'t be reached. Saved on this device; it will retry.'
   },
   async pull() {
@@ -549,12 +550,14 @@ const cloud = {
     this.busy = true
     try {
       const { status, j } = await this.call('GET')
-      if (status !== 200) { this.note(this.explain(status), true); return }
+      if (status !== 200) { if (status === 401) $('cloudBox').hidden = false; this.note(this.explain(status), true); return }
       // Right after you enter the passcode, the cloud copy wins, so a wiped phone can't overwrite it.
       const cloudWins = j?.data && (this.preferCloud || Number(j.updatedAt) > localUpdatedAt)
       this.preferCloud = false
       if (cloudWins) this.adopt(j)
       else if (localUpdatedAt > (Number(j?.updatedAt) || 0)) await this.push(true)
+      try { localStorage.setItem(SYNCED, '1') } catch {}
+      $('cloudBox').hidden = true
       this.note(`Saved to the cloud · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`)
     } catch { this.note(this.explain(0), true) } finally { this.busy = false }
   },
@@ -569,10 +572,11 @@ const cloud = {
   },
   schedule() { if (!this.on) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800) },
   start() {
-    $('cloudBox').hidden = false
     try { navigator.storage?.persist?.() } catch {}
-    this.on = !!this.pass()
-    if (!this.on) { this.note('Saved on this device only. Turn on Cloud save under Plan so nothing gets lost.'); return }
+    this.on = true
+    // A device that has never synced (new, or wiped) loads the cloud copy first, so it can't overwrite it.
+    try { this.preferCloud = !localStorage.getItem(SYNCED) } catch { this.preferCloud = true }
+    this.note('Connecting to cloud save…')
     this.pull()
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.pull())
     setInterval(() => { if (document.visibilityState === 'visible') this.pull() }, 60000)
@@ -583,14 +587,10 @@ $('cloudForm').addEventListener('submit', (e) => {
   const p = $('cloudPass').value.trim(); if (!p) return
   try { localStorage.setItem(PASS, p) } catch {}
   $('cloudPass').value = ''
-  const first = !cloud.on
-  cloud.on = true
-  cloud.preferCloud = true
   cloud.note('Connecting…')
   cloud.pull()
-  if (first) document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && cloud.pull())
 })
-$('cloudOff').addEventListener('click', () => { try { localStorage.removeItem(PASS) } catch {} cloud.on = false; cloud.note('Cloud save is off. Saving on this device only.') })
+$('cloudOff').hidden = true
 
 // ---------- start ----------
 $('fDate').value = todayStr()

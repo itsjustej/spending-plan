@@ -1,7 +1,7 @@
 // Cloud save for the spending plan.
 // Needs, in Vercel → Settings → Environment Variables:
 //   KV_REST_API_URL, KV_REST_API_TOKEN  (added for you by the Upstash Redis integration)
-//   SYNC_PASSCODE                        (any passcode you choose; you type the same one in the app)
+//   SYNC_PASSCODE                        (optional: if set, the app asks for it once per device)
 // GET  /api/data  -> { data, updatedAt }
 // PUT  /api/data  <- { data, updatedAt }   (rejected with 409 + the newer copy if the cloud is newer)
 
@@ -23,8 +23,8 @@ module.exports = async function handler(req, res) {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
   const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
   const passcode = process.env.SYNC_PASSCODE
-  if (!url || !token || !passcode) return res.status(500).json({ error: 'not-configured' })
-  if (req.headers['x-passcode'] !== passcode) return res.status(401).json({ error: 'wrong-passcode' })
+  if (!url || !token) return res.status(500).json({ error: 'not-configured' })
+  if (passcode && req.headers['x-passcode'] !== passcode) return res.status(401).json({ error: 'wrong-passcode' })
 
   try {
     const current = await redis(url, token, 'get')

@@ -9,25 +9,28 @@ left to give each month shows at the top as your trip fund.
 
 ## Saving
 
-The app always saves on the device you're using. Turn on **Cloud save** so a copy also
-lives online: then clearing Safari can't erase your data, and your phone and computer
-share the same plan.
+The app saves on the device you're using and, once cloud save is connected, online too.
+Cloud save turns on by itself on every device, with nothing to enter, so your phone and
+computer always show the same numbers. Clearing Safari can't erase your data either.
 
-## Set up cloud save on Vercel (one time, ~5 minutes)
+There's no passcode, so anyone who has your site's link could see and change your data.
+Keep the link to yourself. Vercel names the site after the project (for example
+spending-plan.vercel.app), which is easy to guess, so rename the project to something
+unusual under Settings → General.
+
+## Set up cloud save on Vercel (one time, ~3 minutes)
 
 1. In your Vercel project, open **Storage** (or the Marketplace) and add **Upstash for
    Redis** (the free plan is plenty). Connect it to this project. This adds
    `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
-2. Go to **Settings → Environment Variables** and add `SYNC_PASSCODE` with a passcode
-   you choose. Anyone with your site link and this passcode can see and change your data,
-   so make it something only you know.
-3. **Redeploy** (Deployments → ⋯ → Redeploy) so the new settings take effect.
-4. Open your site, go to **Plan → Cloud save**, enter the same passcode, and tap **Turn on**.
-   Do the same on each device. The status line at the top says "Saved to the cloud" when
-   it's working.
+2. **Redeploy** (Deployments → ⋯ → Redeploy) so the new settings take effect.
+3. Open your site. The line under the trip fund says "Saved to the cloud" when it's working.
 
-When you turn cloud save on, the app loads the cloud copy first, so a fresh or wiped
-device can't overwrite what's saved.
+A device that has never synced (new, or with Safari cleared) loads the cloud copy first,
+so it can't overwrite what's saved.
+
+Optional: to require a passcode after all, add `SYNC_PASSCODE` in Settings → Environment
+Variables and redeploy. Each device then asks for it once.
 
 ## On your iPhone
 
